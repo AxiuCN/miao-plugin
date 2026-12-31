@@ -209,7 +209,7 @@ const ProfileOCR = {
         let res = await this.requestOcr(url, game, imageUrl)
         let items = this.normalizeResult(res, game)
         for (let item of items) {
-          if (pc.change?.[item.type]) continue
+          if (pc.change?.[item.type] || pc.baseChange?.[item.type]) continue
           if (!pc.change || pc.change === false) pc.change = {}
           pc.change[item.type] = { ...item.data, mode: 'raw' }
           applied++

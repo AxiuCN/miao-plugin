@@ -18,7 +18,7 @@ let ProfileDetail = {
     if (!msg) {
       return false
     }
-    if (!/详细|详情|面板|面版|圣遗物|遗器|伤害|武器|换/.test(msg)) {
+    if (!/详细|详情|面板|面版|圣遗物|遗器|伤害|武器|换|补/.test(msg)) {
       return false
     }
     let mode = 'profile'
@@ -29,7 +29,7 @@ let ProfileDetail = {
     // 圣遗物 OCR 识别：未配置服务地址时不生效
     await ProfileOCR.applyOCR(pc, e)
 
-    if (pc && pc.char && pc.change) {
+    if (pc && pc.char && (pc.change || pc.baseChange)) {
       if (!Cfg.get('profileChange')) {
         e.reply('面板替换功能已禁用...')
         return true
@@ -39,7 +39,21 @@ let ProfileDetail = {
       e.uid = ''
       e.msg = '#喵喵面板变换'
       e.uid = pc.uid || await getTargetUid(e)
-      profileChange = ProfileChange.getProfile(e.uid, pc.char, pc.change, pc.game)
+      // 换覆盖补，构建合并后的变更描述
+      let mergedDs = pc.change || false
+      if (pc.baseChange) {
+        e._baseChange = pc.baseChange
+        let ch = pc.change || {}
+        mergedDs = lodash.merge({}, pc.baseChange, ch)
+        // statMods 数组追加（补层和换层的属性变换均生效）
+        if (pc.baseChange.statMods || ch.statMods) {
+          mergedDs.statMods = [
+            ...(pc.baseChange.statMods || []),
+            ...(ch.statMods || [])
+          ]
+        }
+      }
+      profileChange = ProfileChange.getProfile(e.uid, pc.char, mergedDs, pc.game)
       if (profileChange && profileChange.char) {
         msg = `#${profileChange.char?.name}${pc.mode || '面板'}`
         e._profile = profileChange

@@ -22,17 +22,18 @@ const ProfileChange = {
    * @returns {{}}
    */
   matchMsg (msg) {
-    if (!/(换)/.test(msg)) {
+    if (!/(换|补)/.test(msg)) {
       return false
     }
     let game = /星铁/.test(msg) ? 'sr' : 'gs'
     msg = msg.toLowerCase().replace(/uid ?:? ?/, '').replace('星铁', '')
-    let regRet = /^#*(\d{9,10})?(.+?)(详细|详情|面板|面版|圣遗物|伤害[1-7]?)?\s*(\d{9,10})?[换](.+)/.exec(msg)
+    let regRet = /^#*(\d{9,10})?(.+?)(详细|详情|面板|面版|圣遗物|伤害[1-7]?)?\s*(\d{9,10})?([换补])(.+)/.exec(msg)
     if (!regRet || !regRet[2]) {
       return false
     }
     let ret = {}
     let change = {}
+    let baseChange = {}
     let char = Character.get(lodash.trim(regRet[2]).replace(/\d{9,10}/g, ''), game)
     if (char.isTraveler) this.isTraveler = true
     game = char.isSr ? 'sr' : 'gs'
@@ -72,19 +73,31 @@ const ProfileChange = {
     ret.mode = regRet[3] === '换' ? '面板' : regRet[3]
     ret.uid = regRet[1] || regRet[4] || ''
     ret.game = game
-    msg = regRet[5]
+    ret.op = regRet[5]
+    msg = regRet[6]
 
-    // 更换匹配
+    // 逐段解析换装：显式「补」或首个操作为补时归入补层，其余归入换层
+    msg = msg.replace(/补/g, '换补')
+    let fragmentIdx = -1
     lodash.forEach(msg.split('换'), (txt) => {
+      fragmentIdx++
       txt = lodash.trim(txt)
       if (!txt) {
         return true
       }
+      let isBase = false
+      if (/^补/.test(txt)) {
+        isBase = true
+        txt = txt.replace(/^补/, '')
+      } else if (fragmentIdx === 0) {
+        isBase = ret.op === '补'
+      }
+      let target = isBase ? baseChange : change
 
       // 匹配 +/- 属性变换（如 +30暴击 -10%大攻击），剩余文本继续走换装匹配
       let statRet = ProfileStatMod.extract(txt)
       if (statRet.statMods.length) {
-        change.statMods = (change.statMods || []).concat(statRet.statMods)
+        target.statMods = (target.statMods || []).concat(statRet.statMods)
         txt = statRet.rest
         if (!txt) {
           return true
@@ -99,7 +112,7 @@ const ProfileChange = {
           lodash.forEach(keyRet[4].split('+'), (key) => {
             key = lodash.trim(key)
             let type = keyTitleMap[key]
-            change[type] = {
+            target[type] = {
               char: char.id || '',
               uid: keyRet[1] || keyRet[3] || '',
               type
@@ -121,17 +134,17 @@ const ProfileChange = {
       }
       if (asRet && asRet[1] && getSet(1)) {
         if (game === 'gs') {
-          change.artisSet = [getSet(1), getSet(2) || getSet(1)]
+          target.artisSet = [getSet(1), getSet(2) || getSet(1)]
         } else if (game === 'sr') {
           for (let idx = 1; idx <= 3; idx++) {
             let as = ArtifactSet.get(asRet[idx])
             if (as) { // 球&绳
-              change.artisSet = change.artisSet || []
-              let ca = change.artisSet
+              target.artisSet = target.artisSet || []
+              let ca = target.artisSet
               ca[as.idxs?.[1] ? (ca[0] ? 1 : 0) : 2] = as.name
             }
           }
-          let ca = change.artisSet
+          let ca = target.artisSet
           if (ca && ca[0] && !ca[1]) {
             ca[1] = ca[0]
           }
@@ -159,12 +172,12 @@ const ProfileChange = {
             level: wRet[1] * 1 || wRet[6] * 1 || ''
           }
           if (lodash.values(tmp).join('')) {
-            change.weapon = tmp
+            target.weapon = tmp
           }
           return true
         }
       }
-      let char = change.char || {}
+      let char = target.char || {}
       // 命座匹配
       let consRet = /([0-6零一二三四五六满])(命|魂|星魂)/.exec(txt)
       if (consRet && consRet[1]) {
@@ -214,10 +227,11 @@ const ProfileChange = {
         }
       }
       if (!lodash.isEmpty(char)) {
-        change.char = char
+        target.char = char
       }
     })
     ret.change = lodash.isEmpty(change) ? false : change
+    ret.baseChange = lodash.isEmpty(baseChange) ? false : baseChange
     return ret
   },
 
