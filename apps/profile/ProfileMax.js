@@ -147,6 +147,7 @@ function parseMaxRequest (char, paramStr, game, uid, posCount) {
   }
 
   let lockedByChange = {}
+  let lockedByBase = {}
   if (pc) {
     for (let pos = 1; pos <= posCount; pos++) {
       let key = 'arti' + pos
@@ -154,13 +155,17 @@ function parseMaxRequest (char, paramStr, game, uid, posCount) {
         let resolved = resolveLockedArti(pc.change[key], uid, game)
         if (resolved) lockedByChange[pos] = { ...resolved, layer: 'change' }
       }
+      if (pc.baseChange?.[key]) {
+        let resolved = resolveLockedArti(pc.baseChange[key], uid, game)
+        if (resolved) lockedByBase[pos] = { ...resolved, layer: 'base' }
+      }
     }
   }
-  return { ...parsed, pc, lockedByChange }
+  return { ...parsed, pc, lockedByChange, lockedByBase }
 }
 
 /** 按位置分组、注入锁定位置、主词条过滤、检查缺失位置 */
-function prepareArtsByPos (allArtis, lockedByChange, mainStats, game, posCount) {
+function prepareArtsByPos (allArtis, lockedByChange, lockedByBase, mainStats, game, posCount) {
   let artsByPos = {}
   for (let i = 1; i <= posCount; i++) artsByPos[i] = []
   for (let arti of allArtis) {
@@ -171,6 +176,12 @@ function prepareArtsByPos (allArtis, lockedByChange, mainStats, game, posCount) 
   for (let pos of Object.keys(lockedByChange)) {
     let lk = lockedByChange[Number(pos)]
     artsByPos[Number(pos)] = [buildArtiEntry(lk.arti, lk.pos, lk.srcProfile, game)]
+  }
+  for (let pos of Object.keys(lockedByBase)) {
+    let p = Number(pos)
+    if (lockedByChange[p]) continue
+    let lk = lockedByBase[p]
+    artsByPos[p] = [buildArtiEntry(lk.arti, lk.pos, lk.srcProfile, game)]
   }
 
   for (let ms of mainStats) {
@@ -189,7 +200,7 @@ function prepareArtsByPos (allArtis, lockedByChange, mainStats, game, posCount) 
   return { artsByPos, missing }
 }
 
-/** 构建最终虚拟面板的武器 change 数据（换层优先，否则回退目标面板武器） */
+/** 构建最终虚拟面板的武器 change 数据（指定武器优先，否则回退目标面板武器） */
 function getWeaponChange (specWeapon, targetProfile, char, game) {
   if (specWeapon?.weapon) {
     let wepInfo = Weapon.get(specWeapon.weapon, game, char.weaponType) || Weapon.get(specWeapon.weapon, game)
@@ -234,7 +245,13 @@ export async function profileMaxScoreBuild (e, char, paramStr, game, uid) {
   // ============================================================
   // 阶段 1+2：解析约束/换装参数与锁定圣遗物
   // ============================================================
-  let { setConstraints, mainStats, pc, lockedByChange } = parseMaxRequest(char, paramStr, game, uid, POS_COUNT)
+  let { setConstraints, mainStats, pc, lockedByChange, lockedByBase } = parseMaxRequest(char, paramStr, game, uid, POS_COUNT)
+  let specWeapon = pc?.change?.weapon || pc?.baseChange?.weapon
+  let specChar = { ...(pc?.baseChange?.char || {}), ...(pc?.change?.char || {}) }
+  let statMods = [
+    ...(pc?.baseChange?.statMods || []),
+    ...(pc?.change?.statMods || [])
+  ]
 
   // ============================================================
   // 阶段 3：收集该玩家全部 4/5 星圣遗物
@@ -250,7 +267,7 @@ export async function profileMaxScoreBuild (e, char, paramStr, game, uid) {
   // ============================================================
   // 阶段 4-6：分组、锁定、主词条过滤与缺位检查
   // ============================================================
-  let { artsByPos, missing } = prepareArtsByPos(allArtis, lockedByChange, mainStats, game, POS_COUNT)
+  let { artsByPos, missing } = prepareArtsByPos(allArtis, lockedByChange, lockedByBase, mainStats, game, POS_COUNT)
   if (missing.length > 0) {
     let reason = mainStats.length ? '（可能是主词条过滤导致）' : ''
     e.reply(`${isSr ? '遗器' : '圣遗物'}数据不完整，缺少位置：${missing.join('、')}${reason}。请先获取角色面板。`)
@@ -303,26 +320,16 @@ export async function profileMaxScoreBuild (e, char, paramStr, game, uid) {
           : { name: lk.arti.name, star: lk.arti.star || 5 })
       }
     }
-    // 武器（换层优先），回退到目标面板武器
-    let tmpWeaponSrc = pc?.change?.weapon
-    let tmpWeapon = tmpWeaponSrc?.weapon
-      ? (() => {
-          let wepInfo = Weapon.get(tmpWeaponSrc.weapon, game, char.weaponType) || Weapon.get(tmpWeaponSrc.weapon, game)
-          return {
-            weapon: wepInfo?.name || tmpWeaponSrc.weapon,
-            affix: Math.min(wepInfo?.maxAffix || 5, tmpWeaponSrc.affix || 5),
-            level: Math.min(wepInfo?.maxLv || 90, tmpWeaponSrc.level || 90)
-          }
-        })()
+    // 武器（换层优先，补层次之），回退到目标面板武器
+    tmpChange.weapon = specWeapon?.weapon
+      ? getWeaponChange(specWeapon, targetProfile, char, game)
       : (targetProfile?.weapon?.name
           ? { ...targetProfile.weapon, affix: targetProfile.weapon.affix || 1, level: targetProfile.weapon.level || 90 }
           : { weapon: DEF_WEAPON[char.weaponType] || '西风剑', affix: 1, level: 90 })
-    if (tmpWeapon) tmpChange.weapon = tmpWeapon
-    // 角色等级/命座/天赋（换层）
-    let tmpChar = { ...(pc?.change?.char || {}) }
-    if (!lodash.isEmpty(tmpChar)) tmpChange.char = tmpChar
+    // 角色等级/命座/天赋（补层打底，换层覆盖）
+    if (!lodash.isEmpty(specChar)) tmpChange.char = specChar
     // 属性加减同样影响面板属性，需纳入规则回验
-    if (pc?.change?.statMods?.length) tmpChange.statMods = pc.change.statMods
+    if (statMods.length) tmpChange.statMods = statMods
 
     let tmpVirtual = ProfileChange.getProfile(uid, char.id, tmpChange, game)
     if (!tmpVirtual?.char) break
@@ -364,8 +371,7 @@ export async function profileMaxScoreBuild (e, char, paramStr, game, uid) {
     `「${char.name}」最高分${isSr ? '遗器' : '面板'}（${setLabel}）`
   ]
 
-  // 武器（换层）
-  let specWeapon = pc?.change?.weapon
+  // 武器（换层优先，补层次之）
   if (specWeapon?.weapon) {
     let wepInfo = Weapon.get(specWeapon.weapon, game, char.weaponType) || Weapon.get(specWeapon.weapon, game)
     let wParts = [wepInfo?.abbr || wepInfo?.name || specWeapon.weapon]
@@ -374,8 +380,8 @@ export async function profileMaxScoreBuild (e, char, paramStr, game, uid) {
     summaryLines.push(`┃ 武器：${wParts.join(' ')}`)
   }
 
-  // 等级（换层）
-  let specLevel = pc?.change?.char?.level
+  // 等级（换层优先，补层次之）
+  let specLevel = specChar.level
   if (specLevel) {
     summaryLines.push(`┃ 等级：${specLevel}`)
   }
@@ -433,15 +439,14 @@ export async function profileMaxScoreBuild (e, char, paramStr, game, uid) {
   // --- 9b. 武器 ---
   mergedChange.weapon = getWeaponChange(specWeapon, targetProfile, char, game)
 
-  // --- 9c. 角色等级/命座/天赋（换层）---
-  let specChar = { ...(pc?.change?.char || {}) }
+  // --- 9c. 角色等级/命座/天赋（补层打底，换层覆盖）---
   if (!lodash.isEmpty(specChar)) {
     mergedChange.char = specChar
   }
 
-  // --- 9d. statMods（属性加减）---
-  if (pc?.change?.statMods?.length) {
-    mergedChange.statMods = pc.change.statMods
+  // --- 9d. statMods（补层 + 换层均作用于面板）---
+  if (statMods.length) {
+    mergedChange.statMods = statMods
   }
 
   let virtual = ProfileChange.getProfile(uid, char.id, mergedChange, game)
@@ -472,7 +477,7 @@ export async function profileMaxDmgBuild (e, char, paramStr, game, uid, routeDmg
   const POS_COUNT = isSr ? 6 : 5
   const posNames = POS_NAMES[game]
 
-  let { setConstraints, mainStats, dmgIdx: paramDmgIdx, hasUserDmgIdx: paramHasDmgIdx, pc, lockedByChange } = parseMaxRequest(char, paramStr, game, uid, POS_COUNT)
+  let { setConstraints, mainStats, dmgIdx: paramDmgIdx, hasUserDmgIdx: paramHasDmgIdx, pc, lockedByChange, lockedByBase } = parseMaxRequest(char, paramStr, game, uid, POS_COUNT)
   let dmgIdx = routeDmgIdx || paramDmgIdx
   let hasUserDmgIdx = routeDmgIdx > 0 || paramHasDmgIdx
 
@@ -488,7 +493,7 @@ export async function profileMaxDmgBuild (e, char, paramStr, game, uid, routeDmg
     return null
   }
 
-  let { artsByPos, missing } = prepareArtsByPos(allArtis, lockedByChange, mainStats, game, POS_COUNT)
+  let { artsByPos, missing } = prepareArtsByPos(allArtis, lockedByChange, lockedByBase, mainStats, game, POS_COUNT)
   if (missing.length > 0) {
     let reason = mainStats.length ? '（可能是主词条过滤导致）' : ''
     e.reply(`${isSr ? '遗器' : '圣遗物'}数据不完整，缺少位置：${missing.join('、')}${reason}。请先获取角色面板。`)
@@ -523,9 +528,13 @@ export async function profileMaxDmgBuild (e, char, paramStr, game, uid, routeDmg
     return null
   }
 
-  // 换层：武器/角色/属性加减（不含圣遗物）
-  let specWeapon = pc?.change?.weapon
-  let specChar = { ...(pc?.change?.char || {}) }
+  // 固定条件：补层打底、换层覆盖（不含圣遗物）
+  let specWeapon = pc?.change?.weapon || pc?.baseChange?.weapon
+  let specChar = { ...(pc?.baseChange?.char || {}), ...(pc?.change?.char || {}) }
+  let statMods = [
+    ...(pc?.baseChange?.statMods || []),
+    ...(pc?.change?.statMods || [])
+  ]
   let mergedBase = {}
   if (specWeapon?.weapon) {
     let wepInfo = Weapon.get(specWeapon.weapon, game, char.weaponType) || Weapon.get(specWeapon.weapon, game)
@@ -536,7 +545,7 @@ export async function profileMaxDmgBuild (e, char, paramStr, game, uid, routeDmg
     }
   }
   if (!lodash.isEmpty(specChar)) mergedBase.char = specChar
-  if (pc?.change?.statMods?.length) mergedBase.statMods = pc.change.statMods
+  if (statMods.length) mergedBase.statMods = statMods
 
   // 用户当前面板组合作为多起点之一：强制锁定件并校验主词条
   let userCombo = null
@@ -550,6 +559,12 @@ export async function profileMaxDmgBuild (e, char, paramStr, game, uid, routeDmg
       for (let pos of Object.keys(lockedByChange)) {
         let lk = lockedByChange[Number(pos)]
         tmp[Number(pos) - 1] = buildArtiEntry(lk.arti, lk.pos, lk.srcProfile, game)
+      }
+      for (let pos of Object.keys(lockedByBase)) {
+        let p = Number(pos)
+        if (lockedByChange[p]) continue
+        let lk = lockedByBase[p]
+        tmp[p - 1] = buildArtiEntry(lk.arti, lk.pos, lk.srcProfile, game)
       }
       let mainOk = mainStats.every(ms => tmp[ms.pos - 1]?._raw?.main?.key === ms.rawKey)
       let setCounts = {}
@@ -670,7 +685,7 @@ export async function profileMaxDmgBuild (e, char, paramStr, game, uid, routeDmg
     summaryLines.push(`┃ 武器：${wParts.join(' ')}`)
   }
 
-  let specLevel = pc?.change?.char?.level
+  let specLevel = specChar.level
   if (specLevel) summaryLines.push(`┃ 等级：${specLevel}`)
 
   let dmgInfo = `┃ 期望伤害：${Format.comma(bestAvgNum, 0)}`

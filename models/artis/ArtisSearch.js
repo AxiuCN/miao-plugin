@@ -166,7 +166,10 @@ export function buildMockCmd (charName, restTokens, game, charWeaponType) {
   for (let token of restTokens) {
     if (!token) continue
     let clean = token.replace(/^[换]/, '')
-    if (isWepLike(clean, game, charWeaponType)) {
+    if (token.startsWith('补')) {
+      flushWeapon()
+      mockFragments.push(token)
+    } else if (isWepLike(clean, game, charWeaponType)) {
       pendingWeapon.push(clean)
     } else {
       flushWeapon()
