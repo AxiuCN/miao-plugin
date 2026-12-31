@@ -1223,10 +1223,12 @@ body {
   margin-left: 3px;
 }
 .snap-diff.up,
+.dmg .dmg-diff-abs.up,
 .dmg .dmg-diff-pct.up {
   color: #90e800;
 }
 .snap-diff.down,
+.dmg .dmg-diff-abs.down,
 .dmg .dmg-diff-pct.down {
   color: #ff6262;
 }
@@ -1258,6 +1260,9 @@ body {
 .dmg .dmg-diff-base {
   font-size: 11px;
   color: #cfd6e4;
+}
+.dmg .dmg-diff-abs {
+  font-size: 11px;
 }
 .dmg .dmg-diff-pct {
   font-size: 11px;

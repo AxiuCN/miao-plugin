@@ -199,6 +199,10 @@ let ProfileDetail = {
 
     let enemyLv = isGs ? (await selfUser.getCfg('char.enemyLv', 103)) : 80
     let dmgCalc = await ProfileDetail.getProfileDmgCalc({ profile, enemyLv, mode, params })
+    // 面板变换伤害差异（快照对比使用独立数据，避免互相覆盖）
+    if (e._profile && !e._snapshotCompare) {
+      await ProfileDetail.applyChangeDmgDiff(e, { charId: char.id, game, enemyLv, mode, params, dmgCalc })
+    }
 
     let rank = false
     if (e.group_id && !e._profile) {
@@ -297,6 +301,105 @@ let ProfileDetail = {
       }
     }
     return true
+  },
+
+  /**
+   * 面板变换伤害差异：基线优先取补层，其次搜索前修改，最后原面板
+   * @param {Object} e    - 事件对象
+   * @param {Object} opts - 渲染参数与当前伤害计算
+   * @returns {Promise<void>}
+   */
+  async applyChangeDmgDiff (e, { charId, game, enemyLv, mode, params, dmgCalc }) {
+    if (!dmgCalc?.dmgData?.length) return
+    try {
+      let baseline = null
+      if (e._baseChange && !lodash.isEmpty(e._baseChange)) {
+        baseline = ProfileChange.getProfile(e.uid, charId, e._baseChange, game)
+      } else if (e._preSearchChange && !lodash.isEmpty(e._preSearchChange)) {
+        baseline = ProfileChange.getProfile(e.uid, charId, e._preSearchChange, game)
+      } else {
+        baseline = await getProfileRefresh(e, charId)
+      }
+      if (!baseline?.char) return
+      let baseCalc = await ProfileDetail.getProfileDmgCalc({ profile: baseline, enemyLv, mode, params })
+      ProfileDetail.injectChangeDmgDiff(dmgCalc.dmgData, baseCalc?.dmgData)
+    } catch (err) {
+      logger?.warn?.('[miao-plugin] 面板变换伤害差异计算失败:', err)
+    }
+  },
+
+  /**
+   * 将基线与当前伤害逐行比对并写入 dmgDiff / avgDiff
+   * 行顺序按同名伤害的出现次序匹配
+   * @param {Array} curData  - 当前伤害行
+   * @param {Array} baseData - 基线伤害行
+   */
+  injectChangeDmgDiff (curData, baseData) {
+    if (!curData?.length || !baseData?.length) return
+    let baseMap = new Map()
+    let counts = new Map()
+    for (let row of baseData) {
+      if (!row || row.type === 'text' || !row.title) continue
+      let idx = counts.get(row.title) || 0
+      counts.set(row.title, idx + 1)
+      baseMap.set(`${row.title}#${idx}`, row)
+    }
+    let curCounts = new Map()
+    for (let row of curData) {
+      if (!row || row.type === 'text' || !row.title) continue
+      let idx = curCounts.get(row.title) || 0
+      curCounts.set(row.title, idx + 1)
+      let baseRow = baseMap.get(`${row.title}#${idx}`)
+      if (!baseRow) continue
+      if (row.dmg && row.dmg !== 'NaN') {
+        let dmgDiff = ProfileDetail.buildChangeDmgDiff(row._rawDmg ?? row.dmg, baseRow._rawDmg ?? baseRow.dmg)
+        if (dmgDiff) row.dmgDiff = dmgDiff
+      }
+      let avgDiff = ProfileDetail.buildChangeDmgDiff(row._rawAvg ?? row.avg, baseRow._rawAvg ?? baseRow.avg)
+      if (avgDiff) row.avgDiff = avgDiff
+    }
+  },
+
+  /**
+   * 构建变换伤害差异（新值、绝对差、百分比）
+   * @param {number|string} curVal  - 当前值
+   * @param {number|string} baseVal - 基线值
+   * @returns {Object|null}
+   */
+  buildChangeDmgDiff (curVal, baseVal) {
+    let cur = ProfileDetail.parseChangeDmgNumber(curVal)
+    let base = ProfileDetail.parseChangeDmgNumber(baseVal)
+    if (!Number.isFinite(cur) || !Number.isFinite(base) || base <= 0) return null
+    let pct = ((cur - base) / base) * 100
+    if (Math.abs(pct) < 0.05) return null
+    let curShown = Math.round(cur)
+    let baseShown = Math.round(base)
+    let delta = curShown - baseShown
+    let deltaText = `${delta > 0 ? '+' : delta < 0 ? '-' : ''}${Format.comma(Math.abs(delta), 0)}`
+    return {
+      cls: pct > 0 ? 'up' : 'down',
+      baseText: Format.comma(baseShown, 0),
+      deltaText,
+      arrow: pct > 0 ? '↑' : '↓',
+      valText: `${Math.abs(pct).toFixed(1)}%`,
+      text: `${pct > 0 ? '↑' : '↓'}${Math.abs(pct).toFixed(1)}%`,
+      delta,
+      pct
+    }
+  },
+
+  /**
+   * 解析伤害数值（兼容数字与带千分位的字符串）
+   * @param {number|string} val
+   * @returns {number}
+   */
+  parseChangeDmgNumber (val) {
+    if (typeof val === 'number') return Number.isFinite(val) ? val : NaN
+    if (val == null) return NaN
+    let str = String(val).replace(/,/g, '').trim()
+    if (!str || str === 'NaN') return NaN
+    let num = Number(str)
+    return Number.isFinite(num) ? num : NaN
   },
 
   async getProfileDmgCalc ({ profile, enemyLv, mode, params }) {

@@ -329,10 +329,10 @@
           <div class="title dmg-title">{{dmg.title}}</div>
           {{if !dmg.dmg || dmg.dmg === "NaN"}}
           <div class="value value-full">{{dmg.avg}}{{dmg.unit}}</div>
-          <div class="value value-none{{if dmg.avgDiff}} has-diff{{/if}}">{{if dmg.avgDiff}}<span class="dmg-diff"><span class="dmg-diff-base">{{dmg.avgDiff.baseText}}{{dmg.unit}}</span><span class="dmg-diff-pct {{dmg.avgDiff.cls}}"><i class="diff-arrow">{{dmg.avgDiff.arrow}}</i>{{dmg.avgDiff.valText}}</span></span>{{/if}}</div>
+          <div class="value value-none{{if dmg.avgDiff}} has-diff{{/if}}">{{if dmg.avgDiff}}<span class="dmg-diff">{{if dmg.avgDiff.deltaText}}<span class="dmg-diff-abs {{dmg.avgDiff.cls}}">{{dmg.avgDiff.deltaText}}</span>{{else}}<span class="dmg-diff-base">{{dmg.avgDiff.baseText}}{{dmg.unit}}</span>{{/if}}<span class="dmg-diff-pct {{dmg.avgDiff.cls}}"><i class="diff-arrow">{{dmg.avgDiff.arrow}}</i>{{dmg.avgDiff.valText}}</span></span>{{/if}}</div>
           {{else}}
-          <div class="value{{if dmg.dmgDiff}} has-diff{{/if}}">{{dmg.dmg}}{{dmg.unit}}{{if dmg.dmgDiff}}<span class="dmg-diff"><span class="dmg-diff-base">{{dmg.dmgDiff.baseText}}{{dmg.unit}}</span><span class="dmg-diff-pct {{dmg.dmgDiff.cls}}"><i class="diff-arrow">{{dmg.dmgDiff.arrow}}</i>{{dmg.dmgDiff.valText}}</span></span>{{/if}}</div>
-          <div class="value{{if dmg.avgDiff}} has-diff{{/if}}">{{dmg.avg}}{{dmg.unit}}{{if dmg.avgDiff}}<span class="dmg-diff"><span class="dmg-diff-base">{{dmg.avgDiff.baseText}}{{dmg.unit}}</span><span class="dmg-diff-pct {{dmg.avgDiff.cls}}"><i class="diff-arrow">{{dmg.avgDiff.arrow}}</i>{{dmg.avgDiff.valText}}</span></span>{{/if}}</div>
+          <div class="value{{if dmg.dmgDiff}} has-diff{{/if}}">{{dmg.dmg}}{{dmg.unit}}{{if dmg.dmgDiff}}<span class="dmg-diff">{{if dmg.dmgDiff.deltaText}}<span class="dmg-diff-abs {{dmg.dmgDiff.cls}}">{{dmg.dmgDiff.deltaText}}</span>{{else}}<span class="dmg-diff-base">{{dmg.dmgDiff.baseText}}{{dmg.unit}}</span>{{/if}}<span class="dmg-diff-pct {{dmg.dmgDiff.cls}}"><i class="diff-arrow">{{dmg.dmgDiff.arrow}}</i>{{dmg.dmgDiff.valText}}</span></span>{{/if}}</div>
+          <div class="value{{if dmg.avgDiff}} has-diff{{/if}}">{{dmg.avg}}{{dmg.unit}}{{if dmg.avgDiff}}<span class="dmg-diff">{{if dmg.avgDiff.deltaText}}<span class="dmg-diff-abs {{dmg.avgDiff.cls}}">{{dmg.avgDiff.deltaText}}</span>{{else}}<span class="dmg-diff-base">{{dmg.avgDiff.baseText}}{{dmg.unit}}</span>{{/if}}<span class="dmg-diff-pct {{dmg.avgDiff.cls}}"><i class="diff-arrow">{{dmg.avgDiff.arrow}}</i>{{dmg.avgDiff.valText}}</span></span>{{/if}}</div>
           {{/if}}
         </div>
         {{/each}}

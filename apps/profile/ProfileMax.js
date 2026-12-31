@@ -454,6 +454,16 @@ export async function profileMaxScoreBuild (e, char, paramStr, game, uid) {
     return null
   }
 
+  // 箭头基线：有补层用补层，否则用搜索前面板（固定换装条件 + 当前圣遗物）
+  if (pc?.baseChange) {
+    e._baseChange = lodash.cloneDeep(pc.baseChange)
+  }
+  let preSearchChange = {}
+  if (specWeapon?.weapon) preSearchChange.weapon = getWeaponChange(specWeapon, targetProfile, char, game)
+  if (!lodash.isEmpty(specChar)) preSearchChange.char = specChar
+  if (statMods.length) preSearchChange.statMods = statMods
+  if (!lodash.isEmpty(preSearchChange)) e._preSearchChange = preSearchChange
+
   return {
     profile: virtual,
     char,
@@ -638,6 +648,14 @@ export async function profileMaxDmgBuild (e, char, paramStr, game, uid, routeDmg
 
   let virtual = ProfileChange.getProfile(uid, char.id, mergedChange, game)
   if (!virtual || !virtual.char) return null
+
+  // 箭头基线：有补层用补层，否则用搜索前面板（固定换装条件 + 当前圣遗物）
+  if (pc?.baseChange) {
+    e._baseChange = lodash.cloneDeep(pc.baseChange)
+  }
+  if (!lodash.isEmpty(mergedBase)) {
+    e._preSearchChange = lodash.cloneDeep(mergedBase)
+  }
 
   let bestAvgNum = 0
   let dmgTitle = ''
